@@ -32,7 +32,7 @@
     <div id="banner"></div>
 
     <nav class="tabs" id="tabs" aria-label="Secciones de la venta" hidden>
-      <button type="button" id="tabComprar" aria-pressed="true" data-view="venta">Registrar entradas</button>
+      <button type="button" id="tabComprar" aria-pressed="true" data-view="venta">Inscribirme</button>
       <button type="button" id="tabMis" aria-pressed="false" data-view="mis">Mis entradas</button>
     </nav>
 
@@ -120,30 +120,44 @@
     <!-- ================= Fase 2: venta ================= -->
     <section id="venta" hidden>
       <div class="card">
-        <h2>Tu entrada al reencuentro</h2>
-        <p class="lead" id="ventaInclus"></p>
+        <h2>Inscripción al reencuentro</h2>
         <dl class="kv" id="ventaKv"></dl>
-        <div class="notice warn mt12"><div><b>Adelantos no reembolsables.</b><p>Puedes pagar en partes o en grupo. Cada pago lo verifica el organizador.</p></div></div>
+        <p class="lead mt12" id="ventaInclus"></p>
       </div>
       <form id="ventaForm" class="card" novalidate>
-        <h2><span class="step">1</span>Integrante responsable</h2>
+        <h2><span class="step">1</span>Tus datos</h2>
         <div class="field" data-f="nombre"><label for="vNombre">Nombre completo</label><input type="text" id="vNombre" autocomplete="name" maxlength="80"><div class="err-msg" id="vNombre-err"></div></div>
         <div class="row2">
           <div class="field" data-f="dni"><label for="vDni">DNI</label><input type="text" id="vDni" inputmode="numeric" maxlength="8" autocomplete="off"><div class="err-msg" id="vDni-err"></div></div>
           <div class="field" data-f="whatsapp"><label for="vWsp">WhatsApp</label><input type="tel" id="vWsp" inputmode="tel" autocomplete="tel" maxlength="20"><div class="err-msg" id="vWsp-err"></div></div>
         </div>
-        <div class="field" data-f="integrante"><label class="check"><input type="checkbox" id="vIntegrante"> <span>Soy integrante de la promoción.</span></label><div class="err-msg" id="vIntegrante-err"></div></div>
-        <h2 class="mt20"><span class="step">2</span>Invitados</h2>
-        <p class="lead">Cada invitado necesita nombre completo y DNI. Queda vinculado a ti. Máximo <span class="maxInv">20</span> por solicitud.</p>
+        <fieldset class="field" data-f="tipo"><legend class="legend">Asistes como</legend><div class="chips"><label class="chip"><input type="radio" name="vTipo" value="Integrante"><span>Integrante de la promoción</span></label><label class="chip"><input type="radio" name="vTipo" value="Invitado"><span>Invitado</span></label></div><div class="err-msg" id="vTipo-err"></div></fieldset>
+
+        <h2 class="mt20"><span class="step">2</span>¿Pagas también por otras personas?</h2>
+        <p class="lead">Agrega aquí a cada persona que incluyes en este mismo pago (integrantes o invitados). Cada una recibirá su propio QR. Máximo <span class="maxInv">20</span>.</p>
         <div class="field" data-f="invitados"><div id="guests"></div><div class="err-msg" id="invitados-err"></div></div>
-        <button class="btn small ghost" type="button" id="addGuest">+ Agregar invitado</button>
+        <button class="btn small ghost" type="button" id="addGuest">+ Agregar persona</button>
         <div class="cotiza" id="ventaCot" aria-live="off"></div>
-        <div class="field mt18" data-f="acepta_adelantos"><label class="check"><input type="checkbox" id="vAcepta"> <span>Entiendo que los adelantos no son reembolsables.</span></label><div class="err-msg" id="vAcepta-err"></div></div>
+
+        <h2 class="mt20"><span class="step">3</span>Pago</h2>
+        <div class="pago-box" id="pagoBox"></div>
+        <div class="row2">
+          <div class="field" data-f="canal"><label for="vCanal">Pagaste con</label><select id="vCanal"><option value="">Elige…</option></select><div class="err-msg" id="vCanal-err"></div></div>
+          <div class="field" data-f="operacion"><label for="vOp">Código de operación<span class="hint">Aparece en tu comprobante.</span></label><input type="text" id="vOp" maxlength="40" autocomplete="off" spellcheck="false"><div class="err-msg" id="vOp-err"></div></div>
+        </div>
+        <div class="row2">
+          <div class="field" data-f="fecha"><label for="vFecha">Fecha del pago</label><input type="date" id="vFecha"><div class="err-msg" id="vFecha-err"></div></div>
+          <div class="field" data-f="hora"><label for="vHora">Hora del pago</label><input type="time" id="vHora"><div class="err-msg" id="vHora-err"></div></div>
+        </div>
+        <div class="field" data-f="pagador"><label for="vPagador">Nombre del titular de la billetera que pagó</label><input type="text" id="vPagador" maxlength="80"><div class="err-msg" id="vPagador-err"></div></div>
+        <div class="field" data-f="comprobante"><label for="vComp">Comprobante de pago<span class="hint">Captura de pantalla o PDF. Debe verse el monto y el código de operación.</span></label><input type="file" id="vComp" accept="image/*,application/pdf"><div class="hint" id="vCompInfo" role="status"></div><div class="err-msg" id="vComp-err"></div></div>
+        <div class="field mt18" data-f="acepta"><label class="check"><input type="checkbox" id="vAcepta"> <span id="vAceptaTxt">Entiendo que la entrada no es reembolsable y que puedo cambiar la titularidad comunicándome con el organizador.</span></label><div class="err-msg" id="vAcepta-err"></div></div>
         <div class="hp" aria-hidden="true"><input type="text" id="vEmpresa" tabindex="-1" autocomplete="off"></div>
         <div id="ventaConf" class="resumen" hidden tabindex="-1"></div>
         <div id="ventaMsg"></div>
-        <button class="btn" type="submit" id="btnVenta">Revisar total</button>
+        <button class="btn" type="submit" id="btnVenta">Revisar inscripción</button>
         <button class="btn ghost mt8" type="button" id="btnVentaEditar" hidden>Editar</button>
+        <p class="hint center mt8">Tus QR se generan al enviar y serán válidos cuando el organizador verifique tu pago.</p>
       </form>
     </section>
 
