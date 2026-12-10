@@ -230,3 +230,11 @@ fieldset.field { border: 0; padding: 0; margin: 22px 0 14px; min-width: 0; }
 @media (max-width: 360px) { .chips { grid-template-columns: minmax(0, 1fr); } }
 .chip { min-width: 0; } .chip span { overflow-wrap: anywhere; }
 @media (max-width: 260px) { .chip span { padding: 8px 10px; gap: 8px; } .card { padding: 10px; } }
+
+.pago-box { border: 2px solid var(--teal); border-radius: 14px; padding: 14px 16px; margin: 4px 0 16px; background: color-mix(in srgb, var(--teal) 8%, var(--paper)); }
+.pago-box .total { font: 800 30px/1.1 var(--display); margin: 2px 0 10px; }
+.pago-box .num { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 700; }
+.pago-box .num b { font-size: 20px; letter-spacing: .5px; }
+.pago-box p { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
+.field input[type=file] { padding: 10px; background: var(--paper); }
+.field input[type=time], .field input[type=date] { width: 100%; }

@@ -185,7 +185,7 @@
       $('banner').innerHTML = notice('info', 'Esta sección no está disponible por ahora', 'El organizador está preparando la siguiente etapa. Vuelve más tarde.');
       return;
     }
-    $('heroText').textContent = 'Registra tu entrada y la de tus invitados.';
+    $('heroText').textContent = 'Inscríbete, paga con Yape o Plin y recibe tu QR de ingreso.';
     show($('tabs'), true);
     var saved = API.load('grupo');
     selectTab(vista || (c.permisos.reservas && !saved ? 'venta' : 'mis'));
@@ -435,21 +435,77 @@
   /* ---------------- Venta ---------------- */
   var ventaBuilt = false;
   function maxInv() { return (CFG.limites && CFG.limites.max_invitados) || 20; }
+  var comp = null, compSeq = 0;
+  function numeroPago() { return (CFG.venta && CFG.venta.pago_numero) || ''; }
   function buildVenta() {
-    var v = CFG.venta;
+    var v = CFG.venta, of = v.oferta || {};
     $('ventaInclus').textContent = v.inclusiones || '';
-    var fecha = v.fecha_evento ? labelDate(v.fecha_evento, true) : '';
-    $('ventaKv').innerHTML = '<dt>Fecha</dt><dd>' + esc(fecha) + '</dd><dt>Precio por entrada</dt><dd>' + money(v.oferta && v.oferta.precio) + (v.oferta && v.oferta.modalidad === 'Preventa' ? ' · preventa hasta ' + esc(labelDate(v.oferta.preventa_hasta)) : '') + '</dd>';
+    $('ventaKv').innerHTML = '<dt>Fecha</dt><dd>' + esc(v.fecha_evento ? labelDate(v.fecha_evento, true) : 'Por confirmar') + '</dd>' +
+      '<dt>Hora</dt><dd>' + esc(v.hora || 'Por confirmar') + '</dd>' +
+      '<dt>Lugar</dt><dd>' + esc(v.lugar || 'Por definir') + '</dd>' +
+      '<dt>Entrada</dt><dd>' + money(of.precio) + ' por persona</dd>' +
+      (v.hasta ? '<dt>Inscripciones</dt><dd>hasta el ' + esc(labelDate(v.hasta)) + '</dd>' : '');
+    $('vAceptaTxt').textContent = 'Entiendo que la entrada no es reembolsable y que puedo cambiar la titularidad comunicándome al ' + (numeroPago() || 'organizador') + '.';
+    var sel = $('vCanal'), act = sel.value;
+    sel.innerHTML = '<option value="">Elige…</option>' + (v.canales || ['Yape', 'Plin']).map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('');
+    sel.value = act;
     document.querySelectorAll('.maxInv').forEach(function (x) { x.textContent = maxInv(); });
     cotizar('venta');
     if (ventaBuilt) return; ventaBuilt = true;
     var form = $('ventaForm');
+    if (!$('vFecha').value) $('vFecha').value = hoyLima();
+    $('vFecha').max = hoyLima();
     $('vDni').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 8); });
+    $('vOp').addEventListener('input', function () { this.value = this.value.replace(/\s+/g, '').toUpperCase(); });
     $('addGuest').onclick = function () { addGuest($('guests'), form, 'venta'); };
+    $('vComp').addEventListener('change', function () { cargarComprobante(this.files && this.files[0]); });
     form.addEventListener('input', function (e) { var f = e.target.closest('.field'); if (f) clearErr(form, f.dataset.f); if (!e.target.closest('.resumen')) ventaEditado('venta'); });
-    form.addEventListener('change', function (e) { if (!e.target.closest('.resumen')) ventaEditado('venta'); });
+    form.addEventListener('change', function (e) { var f = e.target.closest('.field'); if (f) clearErr(form, f.dataset.f); if (!e.target.closest('.resumen')) ventaEditado('venta'); });
     form.addEventListener('submit', function (ev) { ev.preventDefault(); enviarVenta('venta'); });
     $('btnVentaEditar').onclick = function () { ventaEditado('venta'); $('vNombre').focus(); };
+  }
+  function pintarPagoBox() {
+    var of = CFG.venta && CFG.venta.oferta, n = 1 + $('guests').children.length, num = numeroPago();
+    $('pagoBox').innerHTML = '<div class="hint">Total a pagar · ' + n + ' persona' + (n > 1 ? 's' : '') + ' × ' + money(of && of.precio) + '</div>' +
+      '<div class="total">' + money((of ? of.precio : 0) * n) + '</div>' +
+      '<div class="num"><span>Yape / Plin al</span><b id="numPago">' + esc(num) + '</b><span>· ' + esc((CFG.venta && CFG.venta.pago_titular) || '') + '</span>' +
+      '<button class="btn small ghost" type="button" id="copyNum">Copiar número</button></div><div class="copy-msg" id="copyNumMsg" role="status"></div>' +
+      '<p>Solo billeteras digitales (Yape, Plin u otras). No se aceptan transferencias bancarias. Paga primero y luego completa estos datos.</p>';
+    $('copyNum').onclick = function () { copiar(num, this, $('copyNumMsg'), $('numPago')); };
+  }
+  function b64(blob) {
+    return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(',')[1] || ''); }; r.onerror = rej; r.readAsDataURL(blob); });
+  }
+  function comprimir(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? res(b) : rej(new Error('img')); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
+      img.src = url;
+    });
+  }
+  function cargarComprobante(file) {
+    var seq = ++compSeq, info = $('vCompInfo');
+    comp = null; info.textContent = '';
+    if (!file) return;
+    var esPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (!esPdf && !/^image\//.test(file.type)) { mostrarErrores($('ventaForm'), { comprobante: 'Sube una imagen o un PDF.' }); return; }
+    if (esPdf && file.size > 3000000) { mostrarErrores($('ventaForm'), { comprobante: 'El PDF pesa más de 3 MB. Sube una captura de pantalla.' }); return; }
+    info.textContent = 'Preparando archivo…';
+    (esPdf ? Promise.resolve(file) : comprimir(file)).then(function (blob) {
+      if (blob.size > 3000000) throw new Error('grande');
+      return b64(blob).then(function (d) { return { tipo: esPdf ? 'application/pdf' : 'image/jpeg', datos: d, tam: blob.size }; });
+    }).then(function (c) {
+      if (seq !== compSeq) return;
+      c.h = c.datos.length + ':' + c.datos.slice(0, 64) + c.datos.slice(-64);
+      comp = c; info.textContent = '✓ ' + file.name + ' · ' + Math.max(1, Math.round(c.tam / 1024)) + ' KB';
+    }).catch(function () { if (seq === compSeq) { info.textContent = ''; mostrarErrores($('ventaForm'), { comprobante: 'No se pudo leer el archivo. Prueba con una captura de pantalla (JPG o PNG).' }); } });
   }
   function addGuest(cont, form, modo) {
     if (cont.children.length >= maxInv()) { mostrarErrores(form, { invitados: 'Puedes registrar hasta ' + maxInv() + ' invitados por solicitud.' }); return; }
@@ -460,25 +516,26 @@
     cotizar(modo); ventaEditado(modo);
   }
   function renumber(cont) {
-    var datos = Array.prototype.map.call(cont.children, function (g) { var i = g.querySelectorAll('input'); return i.length ? [i[0].value, i[1].value] : ['', '']; });
+    var datos = Array.prototype.map.call(cont.children, function (g) { var i = g.querySelectorAll('input'), t = g.querySelector('select'); return i.length ? [i[0].value, i[1].value, t ? t.value : ''] : ['', '', '']; });
     var pre = cont.id;
     Array.prototype.forEach.call(cont.children, function (g, i) {
       var n = i + 1;
-      g.innerHTML = '<div class="guest-head"><span>Invitado ' + n + '</span><button type="button" class="link" aria-label="Quitar invitado ' + n + '">Quitar</button></div>' +
+      g.innerHTML = '<div class="guest-head"><span>Persona ' + (n + 1) + '</span><button type="button" class="link" aria-label="Quitar persona ' + (n + 1) + '">Quitar</button></div>' +
         '<div class="row2"><div class="field" data-f="invitado_' + i + '_nombre"><label for="' + pre + 'n' + i + '">Nombre completo</label><input type="text" id="' + pre + 'n' + i + '" maxlength="80" data-g="nombre"><div class="err-msg" id="' + pre + 'n' + i + '-err"></div></div>' +
-        '<div class="field" data-f="invitado_' + i + '_dni"><label for="' + pre + 'd' + i + '">DNI</label><input type="text" id="' + pre + 'd' + i + '" inputmode="numeric" maxlength="8" data-g="dni"><div class="err-msg" id="' + pre + 'd' + i + '-err"></div></div></div>';
-      g.querySelector('[data-g=nombre]').value = datos[i][0]; g.querySelector('[data-g=dni]').value = datos[i][1];
+        '<div class="field" data-f="invitado_' + i + '_dni"><label for="' + pre + 'd' + i + '">DNI</label><input type="text" id="' + pre + 'd' + i + '" inputmode="numeric" maxlength="8" data-g="dni"><div class="err-msg" id="' + pre + 'd' + i + '-err"></div></div></div>' +
+        '<div class="field" data-f="invitado_' + i + '_tipo"><label for="' + pre + 't' + i + '">Asiste como</label><select id="' + pre + 't' + i + '" data-g="tipo"><option value="">Elige…</option><option>Integrante</option><option>Invitado</option></select><div class="err-msg" id="' + pre + 't' + i + '-err"></div></div>';
+      g.querySelector('[data-g=nombre]').value = datos[i][0]; g.querySelector('[data-g=dni]').value = datos[i][1]; g.querySelector('[data-g=tipo]').value = datos[i][2];
       g.querySelector('[data-g=dni]').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 8); });
       g.querySelector('button').onclick = function () {
         var modo = pre === 'guests' ? 'venta' : 'agregar';
         g.remove(); renumber(cont); cotizar(modo); ventaEditado(modo);
         var sig = cont.querySelector('input') || $(modo === 'venta' ? 'addGuest' : 'addGuest2'); sig.focus();
-        anunciar('Invitado quitado.');
+        anunciar('Persona quitada.');
       };
     });
   }
   function invitadosDe(cont) {
-    return Array.prototype.map.call(cont.children, function (g) { return { nombre: g.querySelector('[data-g=nombre]').value.replace(/\s+/g, ' ').trim(), dni: g.querySelector('[data-g=dni]').value.trim() }; });
+    return Array.prototype.map.call(cont.children, function (g) { var t = g.querySelector('[data-g=tipo]'); return { nombre: g.querySelector('[data-g=nombre]').value.replace(/\s+/g, ' ').trim(), dni: g.querySelector('[data-g=dni]').value.trim(), tipo: t ? t.value : '' }; });
   }
   /* Cotización mostrada (precio unitario × cantidad = total). El servidor decide el precio. */
   var M = {
@@ -489,12 +546,13 @@
     var m = M[modo], of = CFG.venta && CFG.venta.oferta;
     if (!of) { $(m.cot).innerHTML = ''; return; }
     var n = m.base + $(m.guests).children.length;
-    $(m.cot).innerHTML = n ? '<div class="cot-fila"><span>' + money(of.precio) + ' × ' + n + ' entrada' + (n > 1 ? 's' : '') + '</span><b>' + money(of.precio * n) + '</b></div>' : '';
+    $(m.cot).innerHTML = n ? '<div class="cot-fila"><span>' + money(of.precio) + ' × ' + n + ' persona' + (n > 1 ? 's' : '') + '</span><b>' + money(of.precio * n) + '</b></div>' : '';
+    if (modo === 'venta') pintarPagoBox();
   }
   function ventaEditado(modo) {
     var m = M[modo];
     if (!m.revisando || m.sending) return;
-    m.revisando = false; show($(m.conf), false); show($(m.edit), false); $(m.btn).textContent = 'Revisar total';
+    m.revisando = false; show($(m.conf), false); show($(m.edit), false); $(m.btn).textContent = modo === 'venta' ? 'Revisar inscripción' : 'Revisar total';
   }
   function validarVenta(modo, p) {
     var e = {};
@@ -502,13 +560,20 @@
       if (!nombreOk(p.nombre)) e.nombre = 'Escribe tu nombre completo, solo con letras.';
       if (!/^\d{8}$/.test(p.dni)) e.dni = 'El DNI debe tener 8 dígitos.';
       if (!wspOk(p.whatsapp)) e.whatsapp = 'WhatsApp no válido (9 a 15 dígitos).';
-      if (!p.integrante) e.integrante = 'Confirma que eres integrante de la promoción.';
-      if (!p.acepta_adelantos) e.acepta_adelantos = 'Debes aceptar que los adelantos no son reembolsables.';
+      if (!p.tipo) e.tipo = 'Indica si eres integrante o invitado.';
+      if (!p.pago.canal) e.canal = 'Elige la billetera con la que pagaste.';
+      if (!/^[A-Z0-9-]{4,40}$/.test(p.pago.operacion)) e.operacion = 'Escribe el código de operación de tu comprobante.';
+      if (!p.pago.fecha) e.fecha = 'Indica la fecha del pago.'; else if (p.pago.fecha > hoyLima()) e.fecha = 'La fecha no puede ser posterior a hoy.';
+      if (!/^\d{2}:\d{2}$/.test(p.pago.hora)) e.hora = 'Indica la hora del pago.';
+      if (!nombreOk(p.pago.pagador)) e.pagador = 'Nombre del titular de la billetera que pagó.';
+      if (!comp) e.comprobante = $('vCompInfo').textContent ? 'Espera a que termine de cargar el archivo.' : 'Adjunta el comprobante de pago.';
+      if (!p.acepta) e.acepta = 'Debes aceptar las condiciones.';
     } else if (!p.invitados.length) e.invitados = 'Agrega al menos un invitado.';
     var vistos = {}; if (p.dni) vistos[p.dni] = 1;
     p.invitados.forEach(function (g, i) {
       if (!nombreOk(g.nombre)) e['invitado_' + i + '_nombre'] = 'Nombre completo del invitado ' + (i + 1) + '.';
-      if (!/^\d{8}$/.test(g.dni)) e['invitado_' + i + '_dni'] = 'DNI de 8 dígitos del invitado ' + (i + 1) + '.';
+      if (modo === 'venta' && !g.tipo) e['invitado_' + i + '_tipo'] = 'Indica si es integrante o invitado.';
+      if (!/^\d{8}$/.test(g.dni)) e['invitado_' + i + '_dni'] = 'DNI de 8 dígitos (8 números).';
       else if (vistos[g.dni]) e['invitado_' + i + '_dni'] = 'DNI repetido en la solicitud.';
       vistos[g.dni] = 1;
     });
@@ -520,21 +585,23 @@
     if (modo === 'agregar') return { invitados: inv };
     return {
       nombre: $('vNombre').value.replace(/\s+/g, ' ').trim(), dni: $('vDni').value.trim(), whatsapp: $('vWsp').value.trim(),
-      integrante: $('vIntegrante').checked, acepta_adelantos: $('vAcepta').checked, invitados: inv
+      tipo: (document.querySelector('input[name=vTipo]:checked') || {}).value || '', acepta: $('vAcepta').checked, invitados: inv,
+      pago: { canal: $('vCanal').value, operacion: $('vOp').value.replace(/\s+/g, '').toUpperCase(), fecha: $('vFecha').value, hora: $('vHora').value, pagador: $('vPagador').value.replace(/\s+/g, ' ').trim() }
     };
   }
   function mostrarConfirmacion(modo, p, of, previo) {
     var m = M[modo], n = m.base + p.invitados.length, total = of.precio * n;
-    var nombres = (modo === 'venta' ? ['<li>' + esc(p.nombre) + ' <span class="hint-inline">(integrante)</span></li>'] : []).concat(p.invitados.map(function (g) { return '<li>' + esc(g.nombre) + ' <span class="hint-inline">(invitado)</span></li>'; }));
+    var nombres = (modo === 'venta' ? ['<li>' + esc(p.nombre) + ' <span class="hint-inline">(' + esc((p.tipo || 'integrante').toLowerCase()) + ')</span></li>'] : []).concat(p.invitados.map(function (g) { return '<li>' + esc(g.nombre) + ' <span class="hint-inline">(' + esc((g.tipo || 'invitado').toLowerCase()) + ')</span></li>'; }));
     var cambio = previo && cents(previo.precio) !== cents(of.precio)
       ? '<div class="notice warn"><div><b>El precio vigente cambió</b><p>Antes ' + money(previo.precio) + ' por entrada; ahora ' + money(of.precio) + '. Diferencia en el total: ' + (of.precio > previo.precio ? '+' : '−') + money(Math.abs(of.precio - previo.precio) * n) + '.</p></div></div>' : '';
-    $(m.conf).innerHTML = '<h3>Revisa antes de registrar</h3>' + cambio + '<ul class="nombres">' + nombres.join('') + '</ul>' +
+    $(m.conf).innerHTML = '<h3>Revisa antes de enviar</h3>' + cambio + '<ul class="nombres">' + nombres.join('') + '</ul>' +
       '<div class="cot-fila"><span>Precio por entrada (' + esc(of.modalidad) + ')</span><b>' + money(of.precio) + '</b></div>' +
       '<div class="cot-fila"><span>Cantidad</span><b>' + n + '</b></div>' +
       '<div class="cot-fila total"><span>Total</span><b>' + money(total) + '</b></div>' +
-      '<div class="field" data-f="oferta"><label class="check"><input type="checkbox" id="' + modo + 'AceptaTotal"> <span>Acepto el total de ' + money(total) + ' con el precio vigente.</span></label><div class="err-msg" id="' + modo + 'Oferta-err"></div></div>';
+      (modo === 'venta' ? '<div class="cot-fila"><span>Pago</span><b>' + esc(p.pago.canal) + ' · op. ' + esc(p.pago.operacion) + '</b></div>' : '') +
+      '<div class="field" data-f="oferta"><label class="check"><input type="checkbox" id="' + modo + 'AceptaTotal"> <span>Confirmo que pagué ' + money(total) + ' y que los datos son correctos.</span></label><div class="err-msg" id="' + modo + 'Oferta-err"></div></div>';
     show($(m.conf), true); show($(m.edit), true);
-    $(m.btn).textContent = 'Confirmar registro';
+    $(m.btn).textContent = modo === 'venta' ? 'Enviar inscripción' : 'Confirmar registro';
     m.oferta = of; m.revisando = true;
     $(m.conf).focus();
     anunciar((cambio ? 'El precio vigente cambió. ' : '') + 'Total ' + money(total) + '. Marca la aceptación y confirma.');
@@ -558,25 +625,27 @@
       return;
     }
     if (!$(modo + 'AceptaTotal').checked) { mostrarErrores(form, { oferta: 'Marca que aceptas el total para continuar.' }); return; }
-    var body = Object.assign({ action: modo === 'venta' ? 'venta_registrar' : 'venta_agregar', acepta_oferta: true, oferta_id: m.oferta.oferta_id }, p);
-    if (modo === 'venta') body.empresa_web = $('vEmpresa').value; else body.credencial = grupoActual.credencial;
+    var body = modo === 'venta'
+      ? { action: 'inscribir', acepta_oferta: true, oferta_id: m.oferta.oferta_id, empresa_web: $('vEmpresa').value, whatsapp: p.whatsapp, acepta: p.acepta, pago: p.pago,
+          personas: [{ nombre: p.nombre, dni: p.dni, tipo: p.tipo }].concat(p.invitados), comprobante: { tipo: comp.tipo, datos: comp.datos } }
+      : Object.assign({ action: 'venta_agregar', acepta_oferta: true, oferta_id: m.oferta.oferta_id, credencial: grupoActual.credencial }, p);
     m.sending = true; ocupado(btn, true, 'Registrando…');
-    var intent = Object.assign({ of: m.oferta.oferta_id, g: modo === 'agregar' ? grupoActual.grupo : '' }, p);
+    var intent = Object.assign({ of: m.oferta.oferta_id, g: modo === 'agregar' ? grupoActual.grupo : '', c: modo === 'venta' ? comp.h : '' }, p);
     API.requestIdFor(m.kind, intent).then(function (rid) {
       body.request_id = rid;
-      return API.post(body, progreso(btn, 'Registrando…', m.msg));
+      return API.post(body, progreso(btn, modo === 'venta' ? 'Enviando inscripción…' : 'Registrando…', m.msg));
     }).then(function (r) {
       if (r && r.ok && r.credencial) {
         API.forgetRequest(m.kind);
         m.revisando = false; show($(m.conf), false); show($(m.edit), false);
         $(m.guests).innerHTML = ''; cotizar(modo);
         if (modo === 'venta') {
-          form.reset(); m.oferta = null;
+          form.reset(); m.oferta = null; comp = null; compSeq++; $('vCompInfo').textContent = ''; $('vFecha').value = hoyLima(); pintarPagoBox();
           API.store('grupo', r.credencial, false);
           selectTab('mis');
         }
         pintarGrupo(r);
-        setMsg(modo === 'venta' ? 'resumenMsg' : m.msg, 'ok', modo === 'venta' ? 'Entradas registradas' : 'Invitados agregados', 'Guarda tu código de grupo. Las entradas cuentan como pagadas solo cuando el organizador verifica el pago.');
+        setMsg(modo === 'venta' ? 'resumenMsg' : m.msg, 'ok', modo === 'venta' ? 'Inscripción enviada' : 'Invitados agregados', 'Tus QR ya están listos. Serán válidos en el ingreso cuando el organizador verifique tu pago. Guarda tu código de grupo para volver a verlos.');
         if (modo === 'venta') $('resumenGrupo').focus();
         return;
       }
@@ -591,7 +660,7 @@
       handleError(r, form, m.msg, m.kind, 'invitados');
       if (r && (r.error === 'VENTA_CERRADA' || r.error === 'NO_AUTORIZADO' || r.error === 'CREDENCIAL_ROTADA')) refrescarConfig().catch(function () {});
     }).catch(function (e) { var x = netError(e); setMsg(m.msg, x[0], x[1], x[2]); })
-      .then(function () { m.sending = false; ocupado(btn, false, m.revisando ? 'Confirmar registro' : 'Revisar total'); });
+      .then(function () { m.sending = false; ocupado(btn, false, m.revisando ? (modo === 'venta' ? 'Enviar inscripción' : 'Confirmar registro') : (modo === 'venta' ? 'Revisar inscripción' : 'Revisar total')); });
   }
   function buildVentaKv() { if (CFG.estado_publico === 'VENTA' && CFG.venta.oferta && ventaBuilt) buildVenta(); }
 
@@ -652,37 +721,41 @@
     $('resumenGrupo').innerHTML = '<h2>Estado del grupo</h2><dl class="kv">' +
       '<dt>Asistentes (entradas activas)</dt><dd>' + esc(s.asistentes) + '</dd>' +
       '<dt>Total de entradas</dt><dd>' + money(s.total) + '</dd>' +
-      '<dt>Pago verificado aplicado</dt><dd>' + money(s.aplicado) + '</dd>' +
-      '<dt>Saldo pendiente</dt><dd>' + money(s.saldo) + '</dd>' +
-      '<dt>Pagos por verificar</dt><dd>' + esc(s.pendientes) + (s.pendientes ? ' (' + money(s.pendientes_monto) + ')' : '') + '</dd>' +
-      '<dt>Dinero verificado sin asignar</dt><dd>' + money(s.sin_asignar) + '</dd></dl>' +
+      '<dt>Estado del pago</dt><dd>' + esc(estadoPagoGrupo(r)) + '</dd></dl>' +
       '<p class="hint" id="consultadoEl">Consultado a las ' + esc(hora(r.consultado)) + '</p><div id="resumenMsg"></div>' +
       '<button class="btn small ghost" type="button" id="btnActualizar">Actualizar estado</button>';
     $('resumenGrupo').tabIndex = -1;
     $('btnActualizar').onclick = function () { consultarGrupo(grupoActual.credencial, undefined, true); };
     $('tickets').innerHTML = r.entradas.map(function (t, i) {
-      var b = t.estado_pago === 'Pagada' ? 'ok' : (t.estado_pago === 'Parcial' ? 'warn' : 'bad');
+      var b = t.estado_pago === 'Pagada' ? 'ok' : (t.estado_pago === 'Parcial' || t.estado_pago === 'En revisión' ? 'warn' : 'bad');
       return '<article class="ticket" aria-labelledby="tk' + i + '"><div><div class="cod" id="tk' + i + '">' + esc(t.codigo) + ' · ' + esc(t.categoria) + '</div><div class="nom">' + esc(t.titular) + '</div>' +
         '<span class="badge ' + b + '">' + esc(t.estado_pago) + '</span>' +
-        '<div class="meta mt8">Precio ' + money(t.precio) + ' · Verificado ' + money(t.pagado) + ' · Saldo <b>' + money(t.saldo) + '</b></div>' +
+        '<div class="meta mt8">Entrada ' + money(t.precio) + (t.estado_pago === 'Pagada' ? ' · pago verificado' : '') + '</div>' +
         (t.ingreso ? '<div class="meta">Ingresó: ' + esc(t.ingreso) + '</div>' : '') +
-        (t.qr ? '<div class="meta mt6">El QR se valida en la puerta: sin pago completo verificado no hay ingreso.</div>' +
+        (t.qr ? '<div class="meta mt6">Presenta este QR en el ingreso. Es válido cuando el pago está verificado.</div>' +
           '<div class="acciones mt8"><button class="btn small ghost" type="button" data-descargar="' + i + '">Descargar entrada</button>' +
           (navigator.share ? '<button class="btn small ghost" type="button" data-compartir="' + i + '">Compartir entrada</button>' : '') + '</div><div class="copy-msg" id="tkMsg' + i + '" role="status"></div>' : '') +
         '</div>' + (t.qr ? '<canvas class="qr" data-qr="' + i + '" width="148" height="148" role="img" aria-label="Código QR de la entrada ' + esc(t.codigo) + '"></canvas>' : '') + '</article>';
     }).join('');
     pintarQRs(r);
-    $('pagosLista').innerHTML = r.pagos.length ? '<div class="card"><h2>Pagos reportados</h2><dl class="kv">' + r.pagos.map(function (p) { return '<dt>' + esc(p.id) + ' · ' + esc(p.canal) + ' · ' + esc(p.fecha) + '</dt><dd>' + money(p.monto) + ' — ' + esc(p.estado) + '</dd>'; }).join('') + '</dl></div>' : '';
+    $('pagosLista').innerHTML = r.pagos.length ? '<div class="card"><h2>Pagos reportados</h2><dl class="kv">' + r.pagos.map(function (p) { return '<dt>' + esc(p.canal) + ' · op. ' + esc(p.operacion || '') + ' · ' + esc(p.fecha) + '</dt><dd>' + money(p.monto) + ' — ' + esc(p.estado === 'Pendiente' ? 'En revisión' : p.estado) + (p.motivo ? ' (' + esc(p.motivo) + ')' : '') + '</dd>'; }).join('') + '</dl></div>' : '';
     permisosGrupo();
+  }
+  function estadoPagoGrupo(r) {
+    var p = r.pagos && r.pagos[r.pagos.length - 1];
+    if (!p) return 'Sin pago registrado';
+    if (p.estado === 'Verificado') return 'Verificado ✓';
+    if (p.estado === 'Rechazado') return 'Rechazado' + (p.motivo ? ': ' + p.motivo : '') + '. Comunícate al ' + (numeroPago() || 'organizador') + '.';
+    return 'En revisión (lo verifica el organizador)';
   }
   function permisosGrupo() {
     var r = grupoActual, P = CFG.permisos || {};
     var activas = r.entradas.filter(function (t) { return t.estado === 'Activa'; });
     $('pEntradas').innerHTML = activas.map(function (t) { return '<label class="chip"><input type="checkbox" name="pent" value="' + esc(t.codigo) + '"' + (t.saldo > 0 ? ' checked' : '') + '><span>' + esc(t.codigo) + ' · saldo ' + money(t.saldo) + '</span></label>'; }).join('') || '<p class="hint">No hay entradas activas.</p>';
     $('pagoInstr').textContent = (CFG.venta && CFG.venta.instrucciones_pago) || 'Reporta aquí cada pago realizado.';
-    show($('pagoForm'), !!P.pagos);
-    show($('agregarForm'), !!P.reservas);
-    if (P.reservas) {
+    show($('pagoForm'), false);
+    show($('agregarForm'), false);
+    if (false) {
       document.querySelectorAll('.maxInv').forEach(function (x) { x.textContent = maxInv(); }); cotizar('agregar');
       if (!agregarBuilt) buildAgregar();
     }
