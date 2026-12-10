@@ -443,7 +443,7 @@
     $('ventaKv').innerHTML = '<dt>Fecha</dt><dd>' + esc(v.fecha_evento ? labelDate(v.fecha_evento, true) : 'Por confirmar') + '</dd>' +
       '<dt>Hora</dt><dd>' + esc(v.hora || 'Por confirmar') + '</dd>' +
       '<dt>Lugar</dt><dd>' + esc(v.lugar || 'Por definir') + '</dd>' +
-      '<dt>Entrada</dt><dd>' + money(of.precio) + ' por persona</dd>' +
+      '<dt>Entrada</dt><dd>' + money(of.precio) + ' por persona' + (of.modalidad === 'Preventa' && of.preventa_hasta ? ' · preventa hasta el ' + esc(labelDate(of.preventa_hasta)) + (v.precio_regular ? ', luego ' + money(v.precio_regular) : '') : '') + '</dd>' +
       (v.hasta ? '<dt>Inscripciones</dt><dd>hasta el ' + esc(labelDate(v.hasta)) + '</dd>' : '');
     $('vAceptaTxt').textContent = 'Entiendo que la entrada no es reembolsable y que puedo cambiar la titularidad comunicándome al ' + (numeroPago() || 'organizador') + '.';
     var sel = $('vCanal'), act = sel.value;
